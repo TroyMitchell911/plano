@@ -959,40 +959,13 @@ async fn send_upstream_with_retry(
                 }
             };
 
-            // Resolve the upstream URL for the target provider
-            let upstream_url = {
-                let provider_id = target_provider.provider_interface.to_provider_id();
-                let prefix = target_provider.base_url_path_prefix.clone();
-                let target_model_name = target_model
-                    .split_once('/')
-                    .map(|(_, m)| m)
-                    .unwrap_or(target_model);
-                let use_unversioned = target_provider.name.starts_with("perplexity");
-
-                let client_api =
-                    SupportedAPIsFromClient::from_endpoint(request_path_owned.as_str());
-                if let Some(api) = client_api {
-                    let upstream_path = api.target_endpoint_for_provider(
-                        &provider_id,
-                        &request_path_owned,
-                        target_model_name,
-                        target_provider.stream == Some(true),
-                        prefix.as_deref(),
-                        use_unversioned,
-                    );
-                    if let (Some(endpoint), Some(port)) =
-                        (&target_provider.endpoint, target_provider.port)
-                    {
-                        format!("{}:{}{}", endpoint, port, upstream_path)
-                    } else if let Some(endpoint) = &target_provider.endpoint {
-                        format!("{}{}", endpoint, upstream_path)
-                    } else {
-                        base_url.clone()
-                    }
-                } else {
-                    base_url.clone()
-                }
-            };
+            // Resolve the upstream URL for the target provider.
+            // Always route through the Envoy proxy (base_url) and let the
+            // provider-hint header select the upstream cluster.  Building a
+            // direct URL from the provider endpoint is wrong because the
+            // endpoint field stores a bare hostname (no scheme), and
+            // bypassing Envoy loses TLS, load-balancing, and observability.
+            let upstream_url = base_url.clone();
 
             // Set provider hint header
             headers.insert(
