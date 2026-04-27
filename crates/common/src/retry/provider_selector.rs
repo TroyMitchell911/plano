@@ -68,8 +68,7 @@ impl ProviderSelector {
                 // Return the provider whose model matches primary_model exactly,
                 // provided it hasn't already been attempted.
                 let candidate = all_providers.iter().find(|p| {
-                    p.model.as_deref() == Some(primary_model)
-                        && !attempted.contains(primary_model)
+                    p.model.as_deref() == Some(primary_model) && !attempted.contains(primary_model)
                 });
 
                 match candidate {
@@ -231,9 +230,8 @@ impl ProviderSelector {
                                         "Model {} skipped due to Retry_After_State, remaining={}s (request_id={})",
                                         fallback_model, secs, request_context.request_id
                                     );
-                                    shortest_remaining = Some(
-                                        shortest_remaining.map_or(secs, |s: u64| s.min(secs)),
-                                    );
+                                    shortest_remaining =
+                                        Some(shortest_remaining.map_or(secs, |s: u64| s.min(secs)));
                                 }
                             }
                             continue;
@@ -253,9 +251,8 @@ impl ProviderSelector {
                                         "Model {} skipped due to Latency_Block_State, remaining={}s (request_id={})",
                                         fallback_model, secs, request_context.request_id
                                     );
-                                    shortest_remaining = Some(
-                                        shortest_remaining.map_or(secs, |s: u64| s.min(secs)),
-                                    );
+                                    shortest_remaining =
+                                        Some(shortest_remaining.map_or(secs, |s: u64| s.min(secs)));
                                 }
                             }
                             continue;
@@ -314,9 +311,8 @@ impl ProviderSelector {
                                         "Model {} skipped due to Retry_After_State, remaining={}s (request_id={})",
                                         model_id, secs, request_context.request_id
                                     );
-                                    shortest_remaining = Some(
-                                        shortest_remaining.map_or(secs, |s: u64| s.min(secs)),
-                                    );
+                                    shortest_remaining =
+                                        Some(shortest_remaining.map_or(secs, |s: u64| s.min(secs)));
                                 }
                             }
                             continue;
@@ -335,9 +331,8 @@ impl ProviderSelector {
                                         "Model {} skipped due to Latency_Block_State, remaining={}s (request_id={})",
                                         model_id, secs, request_context.request_id
                                     );
-                                    shortest_remaining = Some(
-                                        shortest_remaining.map_or(secs, |s: u64| s.min(secs)),
-                                    );
+                                    shortest_remaining =
+                                        Some(shortest_remaining.map_or(secs, |s: u64| s.min(secs)));
                                 }
                             }
                             continue;
@@ -497,9 +492,9 @@ mod tests {
     }
 
     fn stub_context() -> RequestContext {
-        use std::collections::HashMap;
-        use hyper::HeaderMap;
         use super::super::RequestSignature;
+        use hyper::HeaderMap;
+        use std::collections::HashMap;
 
         let sig = RequestSignature::new(b"test", &HeaderMap::new(), false, "test".to_string());
         RequestContext {
@@ -1093,9 +1088,14 @@ mod tests {
 
     // ── Retry-After state integration tests (Task 17.1) ──────────────────
 
-    use crate::configuration::{HighLatencyConfig, LatencyMeasure, RetryPolicy, RetryAfterHandlingConfig};
+    use crate::configuration::{
+        HighLatencyConfig, LatencyMeasure, RetryAfterHandlingConfig, RetryPolicy,
+    };
 
-    fn make_provider_with_retry_policy(model: &str, ra_config: Option<RetryAfterHandlingConfig>) -> LlmProvider {
+    fn make_provider_with_retry_policy(
+        model: &str,
+        ra_config: Option<RetryAfterHandlingConfig>,
+    ) -> LlmProvider {
         let mut p = make_provider(model);
         p.retry_policy = Some(RetryPolicy {
             fallback_models: vec![],
@@ -1142,8 +1142,14 @@ mod tests {
         match result.unwrap() {
             ProviderSelectionResult::WaitAndRetrySameModel { wait_duration } => {
                 // Should have a positive remaining duration
-                assert!(wait_duration.as_secs() > 0, "wait_duration should be positive");
-                assert!(wait_duration.as_secs() <= 60, "wait_duration should be <= 60s");
+                assert!(
+                    wait_duration.as_secs() > 0,
+                    "wait_duration should be positive"
+                );
+                assert!(
+                    wait_duration.as_secs() <= 60,
+                    "wait_duration should be <= 60s"
+                );
             }
             _ => panic!("expected WaitAndRetrySameModel"),
         }
@@ -1153,9 +1159,7 @@ mod tests {
     fn same_model_no_ra_block_returns_selected() {
         // When same_model strategy and model is NOT RA-blocked,
         // select() should return Selected.
-        let providers = vec![
-            make_provider_with_retry_policy("openai/gpt-4o", None),
-        ];
+        let providers = vec![make_provider_with_retry_policy("openai/gpt-4o", None)];
         let attempted = HashSet::new();
         let ctx = stub_context();
         let selector = ProviderSelector;
@@ -1185,9 +1189,7 @@ mod tests {
     #[test]
     fn same_model_ra_block_ignored_when_has_retry_policy_false() {
         // When has_retry_policy is false, RA state should not be checked.
-        let providers = vec![
-            make_provider_with_retry_policy("openai/gpt-4o", None),
-        ];
+        let providers = vec![make_provider_with_retry_policy("openai/gpt-4o", None)];
         let attempted = HashSet::new();
         let ctx = stub_context();
         let selector = ProviderSelector;
@@ -1227,9 +1229,10 @@ mod tests {
             apply_to: ApplyTo::Request,
             max_retry_after_seconds: 300,
         };
-        let providers = vec![
-            make_provider_with_retry_policy("openai/gpt-4o", Some(ra_config)),
-        ];
+        let providers = vec![make_provider_with_retry_policy(
+            "openai/gpt-4o",
+            Some(ra_config),
+        )];
         let attempted = HashSet::new();
         let mut ctx = stub_context();
         // Add request-scoped block
@@ -1427,7 +1430,11 @@ mod tests {
                 // shortest_remaining should be set (azure has 30s, anthropic has 60s)
                 assert!(e.shortest_remaining_block_seconds.is_some());
                 let shortest = e.shortest_remaining_block_seconds.unwrap();
-                assert!(shortest <= 30, "shortest remaining should be <= 30s, got {}", shortest);
+                assert!(
+                    shortest <= 30,
+                    "shortest remaining should be <= 30s, got {}",
+                    shortest
+                );
             }
             Ok(_) => panic!("expected AllProvidersExhaustedError"),
         }
@@ -1442,9 +1449,10 @@ mod tests {
             apply_to: ApplyTo::Global,
             max_retry_after_seconds: 300,
         };
-        let providers = vec![
-            make_provider_with_retry_policy("openai/gpt-4o", Some(ra_config)),
-        ];
+        let providers = vec![make_provider_with_retry_policy(
+            "openai/gpt-4o",
+            Some(ra_config),
+        )];
         let attempted = HashSet::new();
         let ctx = stub_context();
         let selector = ProviderSelector;
@@ -1664,7 +1672,10 @@ mod tests {
             true,
         );
 
-        assert!(result.is_err(), "request-scoped LB block should return error for same_model");
+        assert!(
+            result.is_err(),
+            "request-scoped LB block should return error for same_model"
+        );
     }
 
     #[test]
@@ -1946,7 +1957,11 @@ mod tests {
             Err(e) => {
                 assert!(e.shortest_remaining_block_seconds.is_some());
                 let shortest = e.shortest_remaining_block_seconds.unwrap();
-                assert!(shortest <= 30, "shortest remaining should be <= 30s, got {}", shortest);
+                assert!(
+                    shortest <= 30,
+                    "shortest remaining should be <= 30s, got {}",
+                    shortest
+                );
             }
             Ok(_) => panic!("expected AllProvidersExhaustedError"),
         }
@@ -2053,12 +2068,15 @@ mod tests {
 
     /// Generates a model identifier like "openai/gpt-4o".
     fn arb_model_id() -> impl Strategy<Value = String> {
-        (arb_prefix(), prop_oneof![
-            Just("model-a".to_string()),
-            Just("model-b".to_string()),
-            Just("model-c".to_string()),
-        ])
-        .prop_map(|(prefix, model)| format!("{}/{}", prefix, model))
+        (
+            arb_prefix(),
+            prop_oneof![
+                Just("model-a".to_string()),
+                Just("model-b".to_string()),
+                Just("model-c".to_string()),
+            ],
+        )
+            .prop_map(|(prefix, model)| format!("{}/{}", prefix, model))
     }
 
     /// Generates a non-empty list of providers (1..=6).
@@ -2066,8 +2084,6 @@ mod tests {
         proptest::collection::vec(arb_model_id(), 1..=6)
             .prop_map(|ids| ids.into_iter().map(|id| make_provider(&id)).collect())
     }
-
-
 
     // Feature: retry-on-ratelimit, Property 11: Strategy-Correct Provider Selection
     // **Validates: Requirements 3.10, 3.11, 3.12, 3.13, 6.2, 6.3, 6.4**
@@ -3180,4 +3196,3 @@ mod tests {
         }
     }
 }
-

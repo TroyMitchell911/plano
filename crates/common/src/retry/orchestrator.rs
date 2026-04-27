@@ -5,14 +5,17 @@ use std::time::Instant;
 use bytes::Bytes;
 use log::{debug, info, warn};
 
-use crate::configuration::{extract_provider, ApplyTo, BlockScope, HighLatencyConfig, LatencyMeasure, LlmProvider, RetryPolicy, RetryStrategy};
+use crate::configuration::{
+    extract_provider, ApplyTo, BlockScope, HighLatencyConfig, LatencyMeasure, LlmProvider,
+    RetryPolicy, RetryStrategy,
+};
 
 use super::backoff::BackoffCalculator;
 use super::error_detector::{ErrorClassification, ErrorDetector, HttpResponse, TimeoutError};
 use super::latency_block_state::LatencyBlockStateManager;
+use super::latency_trigger::LatencyTriggerCounter;
 use super::provider_selector::{ProviderSelectionResult, ProviderSelector};
 use super::retry_after_state::RetryAfterStateManager;
-use super::latency_trigger::LatencyTriggerCounter;
 use super::{
     AllProvidersExhaustedError, AttemptError, AttemptErrorType, RequestContext, RequestSignature,
     RetryExhaustedError, RetryGate,
@@ -96,8 +99,12 @@ impl RetryOrchestrator {
                 let result = forward_request(body, primary_provider).await;
                 let elapsed_ttfb_ms = request_start.elapsed().as_millis() as u64;
                 let elapsed_total_ms = elapsed_ttfb_ms; // Same for now; refined when streaming support is added
-                let classification =
-                    error_detector.classify(result, retry_policy, elapsed_ttfb_ms, elapsed_total_ms);
+                let classification = error_detector.classify(
+                    result,
+                    retry_policy,
+                    elapsed_ttfb_ms,
+                    elapsed_total_ms,
+                );
                 return match classification {
                     ErrorClassification::Success(response) => Ok(response),
                     ErrorClassification::NonRetriableError(response) => Ok(response),
@@ -216,7 +223,8 @@ impl RetryOrchestrator {
             );
 
             // Classify the response
-            let classification = error_detector.classify(result, retry_policy, elapsed_ttfb_ms, elapsed_total_ms);
+            let classification =
+                error_detector.classify(result, retry_policy, elapsed_ttfb_ms, elapsed_total_ms);
 
             match classification {
                 ErrorClassification::Success(response) => {
@@ -302,8 +310,7 @@ impl RetryOrchestrator {
                         );
                     }
                     ApplyTo::Request => {
-                        let expires_at = Instant::now()
-                            + std::time::Duration::from_secs(capped);
+                        let expires_at = Instant::now() + std::time::Duration::from_secs(capped);
                         request_context
                             .request_retry_after_state
                             .insert(identifier.clone(), expires_at);
@@ -318,11 +325,7 @@ impl RetryOrchestrator {
 
             // Record latency event for HighLatencyEvent without completed response
             // (triggers retry, but also records for future blocking)
-            if let ErrorClassification::HighLatencyEvent {
-                measured_ms,
-                ..
-            } = &classification
-            {
+            if let ErrorClassification::HighLatencyEvent { measured_ms, .. } = &classification {
                 if let Some(hl_config) = &retry_policy.on_high_latency {
                     self.record_latency_event(
                         &current_model_id,
@@ -365,9 +368,7 @@ impl RetryOrchestrator {
             // Build a key for per-classification attempt tracking.
             // Use (status_code_or_sentinel, timeout_duration) as key.
             let classification_key = match &classification {
-                ErrorClassification::RetriableError { status_code, .. } => {
-                    (*status_code, None)
-                }
+                ErrorClassification::RetriableError { status_code, .. } => (*status_code, None),
                 ErrorClassification::TimeoutError { .. } => {
                     // All timeouts share a single counter regardless of duration,
                     // since on_timeout has a single max_attempts value.
@@ -381,11 +382,17 @@ impl RetryOrchestrator {
             *count += 1;
 
             // Record the attempt error
-            let attempt_error = build_attempt_error(&classification, &current_model_id, overall_attempt);
+            let attempt_error =
+                build_attempt_error(&classification, &current_model_id, overall_attempt);
             request_context.errors.push(attempt_error);
 
             // Log the retriable error
-            log_retriable_error(&classification, &current_model_id, overall_attempt, &request_context.request_id);
+            log_retriable_error(
+                &classification,
+                &current_model_id,
+                overall_attempt,
+                &request_context.request_id,
+            );
 
             // Check max_attempts for this classification
             if *count >= max_attempts {
@@ -689,11 +696,9 @@ fn build_attempt_error(
             status_code: *status_code,
             body: response_body.clone(),
         },
-        ErrorClassification::TimeoutError { duration_ms } => {
-            AttemptErrorType::Timeout {
-                duration_ms: *duration_ms,
-            }
-        }
+        ErrorClassification::TimeoutError { duration_ms } => AttemptErrorType::Timeout {
+            duration_ms: *duration_ms,
+        },
         ErrorClassification::HighLatencyEvent {
             measured_ms,
             threshold_ms,
@@ -752,7 +757,10 @@ fn format_attempt_error_type(error_type: &AttemptErrorType) -> String {
         AttemptErrorType::HighLatency {
             measured_ms,
             threshold_ms,
-        } => format!("high_latency_{}ms_threshold_{}ms", measured_ms, threshold_ms),
+        } => format!(
+            "high_latency_{}ms_threshold_{}ms",
+            measured_ms, threshold_ms
+        ),
     }
 }
 
@@ -813,8 +821,9 @@ fn log_retriable_error(
 mod tests {
     use super::*;
     use crate::configuration::{
-        LlmProviderType, RetryPolicy, RetryStrategy, StatusCodeConfig, StatusCodeEntry,
-        TimeoutRetryConfig, RetryAfterHandlingConfig, BlockScope, ApplyTo, HighLatencyConfig, LatencyMeasure,
+        ApplyTo, BlockScope, HighLatencyConfig, LatencyMeasure, LlmProviderType,
+        RetryAfterHandlingConfig, RetryPolicy, RetryStrategy, StatusCodeConfig, StatusCodeEntry,
+        TimeoutRetryConfig,
     };
     use bytes::Bytes;
     use http_body_util::{BodyExt, Full};
@@ -1069,7 +1078,10 @@ mod tests {
         // Either budget was exhausted or providers were exhausted — both are valid
         // since we have 3 providers and a tiny budget. The key assertion is that
         // the error contains attempt details.
-        assert!(!err.attempts.is_empty(), "Should have at least one attempt recorded");
+        assert!(
+            !err.attempts.is_empty(),
+            "Should have at least one attempt recorded"
+        );
         // The most recent error should be a 429
         let last = err.attempts.last().unwrap();
         match &last.error_type {
@@ -1102,7 +1114,10 @@ mod tests {
         let mut ctx = make_context("test-timer-start");
 
         // Verify retry_start_time is None before execute
-        assert!(ctx.retry_start_time.is_none(), "retry_start_time should be None before execute");
+        assert!(
+            ctx.retry_start_time.is_none(),
+            "retry_start_time should be None before execute"
+        );
 
         let body = Bytes::from("test body");
 
@@ -1304,7 +1319,10 @@ mod tests {
             )
             .await;
 
-        assert!(result.is_ok(), "Should succeed after falling back to Provider_List");
+        assert!(
+            result.is_ok(),
+            "Should succeed after falling back to Provider_List"
+        );
         let calls = call_log.lock().unwrap();
         assert!(calls.len() >= 2, "Should have at least 2 calls");
         assert_eq!(calls[0], "openai/gpt-4o", "First call should be primary");
@@ -1375,7 +1393,10 @@ mod tests {
             )
             .await;
 
-        assert!(result.is_ok(), "Should succeed after timeout retry to different provider");
+        assert!(
+            result.is_ok(),
+            "Should succeed after timeout retry to different provider"
+        );
         let calls = call_log.lock().unwrap();
         assert_eq!(calls.len(), 2, "Should have 2 calls (primary + fallback)");
         assert_eq!(calls[0], "openai/gpt-4o");
@@ -1509,7 +1530,10 @@ mod tests {
 
         // With default_strategy=DifferentProvider and default_max_attempts=1,
         // should retry to the different provider and succeed.
-        assert!(result.is_ok(), "Should succeed after timeout retry using defaults");
+        assert!(
+            result.is_ok(),
+            "Should succeed after timeout retry using defaults"
+        );
         let calls = call_log.lock().unwrap();
         assert_eq!(calls[0], "openai/gpt-4o");
         assert_eq!(calls[1], "anthropic/claude-3-5-sonnet");
@@ -1556,9 +1580,7 @@ mod tests {
                 &policy,
                 &all_providers,
                 &mut ctx,
-                |_body, _provider| async {
-                    Err(TimeoutError { duration_ms: 5000 })
-                },
+                |_body, _provider| async { Err(TimeoutError { duration_ms: 5000 }) },
             )
             .await;
 
@@ -1614,9 +1636,7 @@ mod tests {
                 &policy,
                 &all_providers,
                 &mut ctx,
-                |_body, _provider| async {
-                    Err(TimeoutError { duration_ms: 12345 })
-                },
+                |_body, _provider| async { Err(TimeoutError { duration_ms: 12345 }) },
             )
             .await;
 
@@ -1995,7 +2015,10 @@ mod tests {
                 &mut ctx,
                 |_body, _provider| async {
                     // 429 with malformed Retry-After
-                    Ok(make_response_with_headers(429, vec![("retry-after", "not-a-number")]))
+                    Ok(make_response_with_headers(
+                        429,
+                        vec![("retry-after", "not-a-number")],
+                    ))
                 },
             )
             .await;
@@ -2142,7 +2165,10 @@ mod tests {
             .await;
 
         // Response should be delivered successfully
-        assert!(result.is_ok(), "Completed-but-slow response should be delivered to client");
+        assert!(
+            result.is_ok(),
+            "Completed-but-slow response should be delivered to client"
+        );
         let resp = result.unwrap();
         assert_eq!(resp.status().as_u16(), 200);
 
@@ -2244,7 +2270,8 @@ mod tests {
             "Global state should NOT be blocked when apply_to is Request"
         );
         assert!(
-            ctx.request_latency_block_state.contains_key("openai/gpt-4o"),
+            ctx.request_latency_block_state
+                .contains_key("openai/gpt-4o"),
             "Request-scoped latency block state should be recorded"
         );
     }
@@ -2378,7 +2405,9 @@ mod tests {
 
         // The attempt error should be recorded as a Timeout (not HighLatency)
         assert!(
-            ctx.errors.iter().any(|e| matches!(e.error_type, AttemptErrorType::Timeout { .. })),
+            ctx.errors
+                .iter()
+                .any(|e| matches!(e.error_type, AttemptErrorType::Timeout { .. })),
             "The attempt should be recorded as a Timeout error"
         );
     }
@@ -2588,7 +2617,10 @@ mod tests {
             )
             .await;
 
-        assert!(result.is_ok(), "Request should succeed via secondary provider");
+        assert!(
+            result.is_ok(),
+            "Request should succeed via secondary provider"
+        );
 
         // The existing block on the primary model must still be present.
         // A successful fast request must NOT remove the block (Design Decision 9).

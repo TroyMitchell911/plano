@@ -31,12 +31,7 @@ impl RetryAfterStateManager {
     /// The `retry_after_seconds` value is capped at `max_retry_after_seconds`.
     /// Uses max-expiration semantics: if an entry already exists, the expiration
     /// is updated only if the new expiration is later.
-    pub fn record(
-        &self,
-        identifier: &str,
-        retry_after_seconds: u64,
-        max_retry_after_seconds: u64,
-    ) {
+    pub fn record(&self, identifier: &str, retry_after_seconds: u64, max_retry_after_seconds: u64) {
         let capped = retry_after_seconds.min(max_retry_after_seconds);
         let new_expiration = Instant::now() + Duration::from_secs(capped);
 

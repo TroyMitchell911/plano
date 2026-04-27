@@ -9,15 +9,15 @@ use sha2::{Digest, Sha256};
 use crate::configuration::{ApplyTo, LlmProvider, LlmProviderType};
 
 // Sub-modules
-pub mod validation;
-pub mod error_detector;
 pub mod backoff;
-pub mod provider_selector;
-pub mod orchestrator;
+pub mod error_detector;
 pub mod error_response;
-pub mod retry_after_state;
-pub mod latency_trigger;
 pub mod latency_block_state;
+pub mod latency_trigger;
+pub mod orchestrator;
+pub mod provider_selector;
+pub mod retry_after_state;
+pub mod validation;
 
 // ── State Structs ──────────────────────────────────────────────────────────
 
@@ -125,8 +125,9 @@ pub fn rebuild_request_for_provider(
         );
     }
 
-    let updated_body =
-        Bytes::from(serde_json::to_vec(&json_body).map_err(|e| RebuildError::InvalidJson(e.to_string()))?);
+    let updated_body = Bytes::from(
+        serde_json::to_vec(&json_body).map_err(|e| RebuildError::InvalidJson(e.to_string()))?,
+    );
 
     // Sanitize and rebuild headers
     let mut headers = sanitize_headers(original_headers);
@@ -304,7 +305,11 @@ pub enum ValidationError {
     /// `trigger_window_seconds` not positive when specified.
     NonPositiveTriggerWindow { model: String },
     /// `max_ms` ≤ `base_ms` in backoff config.
-    MaxMsNotGreaterThanBaseMs { model: String, base_ms: u64, max_ms: u64 },
+    MaxMsNotGreaterThanBaseMs {
+        model: String,
+        base_ms: u64,
+        max_ms: u64,
+    },
     /// `max_attempts` is negative (represented as u32, so this catches zero if needed).
     InvalidMaxAttempts { model: String, value: String },
     /// Fallback model string is empty or doesn't contain a "/" separator.
@@ -319,7 +324,11 @@ pub enum ValidationWarning {
     /// Provider-scope Retry-After with same_model strategy.
     ProviderScopeWithSameModel { model: String },
     /// Backoff apply_to mismatch with default strategy.
-    BackoffApplyToMismatch { model: String, apply_to: String, strategy: String },
+    BackoffApplyToMismatch {
+        model: String,
+        apply_to: String,
+        strategy: String,
+    },
     /// Latency scope/strategy mismatch.
     LatencyScopeStrategyMismatch { model: String },
     /// Aggressive latency threshold (< 1000ms).
@@ -330,11 +339,10 @@ pub enum ValidationWarning {
     OverlappingStatusCodes { model: String, code: u16 },
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::configuration::{LlmProviderType, LlmProvider};
+    use crate::configuration::{LlmProvider, LlmProviderType};
     use bytes::Bytes;
     use hyper::header::{HeaderMap, HeaderValue, AUTHORIZATION};
     use proptest::prelude::*;
@@ -430,7 +438,11 @@ mod tests {
     fn test_rebuild_updates_model_field() {
         let body = Bytes::from(r#"{"model":"gpt-4o","messages":[]}"#);
         let headers = HeaderMap::new();
-        let provider = make_provider("openai/gpt-4o-mini", LlmProviderType::OpenAI, Some("sk-test"));
+        let provider = make_provider(
+            "openai/gpt-4o-mini",
+            LlmProviderType::OpenAI,
+            Some("sk-test"),
+        );
 
         let (new_body, _) = rebuild_request_for_provider(&body, &provider, &headers).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&new_body).unwrap();
@@ -439,9 +451,15 @@ mod tests {
 
     #[test]
     fn test_rebuild_preserves_other_fields() {
-        let body = Bytes::from(r#"{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}],"temperature":0.7}"#);
+        let body = Bytes::from(
+            r#"{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}],"temperature":0.7}"#,
+        );
         let headers = HeaderMap::new();
-        let provider = make_provider("openai/gpt-4o-mini", LlmProviderType::OpenAI, Some("sk-test"));
+        let provider = make_provider(
+            "openai/gpt-4o-mini",
+            LlmProviderType::OpenAI,
+            Some("sk-test"),
+        );
 
         let (new_body, _) = rebuild_request_for_provider(&body, &provider, &headers).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&new_body).unwrap();
@@ -484,7 +502,11 @@ mod tests {
             "ant-key"
         );
         assert_eq!(
-            new_headers.get("anthropic-version").unwrap().to_str().unwrap(),
+            new_headers
+                .get("anthropic-version")
+                .unwrap()
+                .to_str()
+                .unwrap(),
             "2023-06-01"
         );
     }
@@ -584,9 +606,8 @@ mod tests {
     }
 
     fn arb_target_provider() -> impl Strategy<Value = LlmProvider> {
-        (arb_model_name(), arb_provider_type()).prop_map(|(model, iface)| {
-            make_provider(&model, iface, Some("test-key-123"))
-        })
+        (arb_model_name(), arb_provider_type())
+            .prop_map(|(model, iface)| make_provider(&model, iface, Some("test-key-123")))
     }
 
     fn arb_message_content() -> impl Strategy<Value = String> {
@@ -599,9 +620,7 @@ mod tests {
                 prop_oneof![Just("user"), Just("assistant"), Just("system")],
                 arb_message_content(),
             )
-                .prop_map(|(role, content)| {
-                    serde_json::json!({"role": role, "content": content})
-                }),
+                .prop_map(|(role, content)| serde_json::json!({"role": role, "content": content})),
             1..5,
         )
     }

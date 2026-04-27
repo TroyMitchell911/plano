@@ -2,9 +2,7 @@ use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use hyper::Response;
 
-use crate::configuration::{
-    LatencyMeasure, RetryPolicy, RetryStrategy, StatusCodeEntry,
-};
+use crate::configuration::{LatencyMeasure, RetryPolicy, RetryStrategy, StatusCodeEntry};
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -64,7 +62,9 @@ impl ErrorDetector {
         elapsed_total_ms: u64,
     ) -> ErrorClassification {
         match response {
-            Ok(resp) => self.classify_http_response(resp, retry_policy, elapsed_ttfb_ms, elapsed_total_ms),
+            Ok(resp) => {
+                self.classify_http_response(resp, retry_policy, elapsed_ttfb_ms, elapsed_total_ms)
+            }
             // Timeout takes priority for retry; caller handles dual-classification
             // for blocking (records HighLatencyEvent separately if applicable).
             Err(timeout) => ErrorClassification::TimeoutError {
@@ -93,27 +93,35 @@ impl ErrorDetector {
                     }
                 }
                 // No specific match — use defaults
-                (retry_policy.default_strategy, retry_policy.default_max_attempts)
+                (
+                    retry_policy.default_strategy,
+                    retry_policy.default_max_attempts,
+                )
             }
-            ErrorClassification::TimeoutError { .. } => {
-                match &retry_policy.on_timeout {
-                    Some(timeout_config) => {
-                        (timeout_config.strategy, timeout_config.max_attempts)
-                    }
-                    None => (retry_policy.default_strategy, retry_policy.default_max_attempts),
-                }
-            }
+            ErrorClassification::TimeoutError { .. } => match &retry_policy.on_timeout {
+                Some(timeout_config) => (timeout_config.strategy, timeout_config.max_attempts),
+                None => (
+                    retry_policy.default_strategy,
+                    retry_policy.default_max_attempts,
+                ),
+            },
             ErrorClassification::HighLatencyEvent { .. } => {
                 match &retry_policy.on_high_latency {
                     Some(hl_config) => (hl_config.strategy, hl_config.max_attempts),
                     // Shouldn't happen (HighLatencyEvent only created when config exists),
                     // but fall back to defaults for safety.
-                    None => (retry_policy.default_strategy, retry_policy.default_max_attempts),
+                    None => (
+                        retry_policy.default_strategy,
+                        retry_policy.default_max_attempts,
+                    ),
                 }
             }
             // Success and NonRetriableError should not be passed here,
             // but return defaults as a safe fallback.
-            _ => (retry_policy.default_strategy, retry_policy.default_max_attempts),
+            _ => (
+                retry_policy.default_strategy,
+                retry_policy.default_max_attempts,
+            ),
         }
     }
 
@@ -210,9 +218,7 @@ fn extract_retry_after(response: &HttpResponse) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::configuration::{
-        StatusCodeConfig, TimeoutRetryConfig,
-    };
+    use crate::configuration::{StatusCodeConfig, TimeoutRetryConfig};
     use bytes::Bytes;
     use http_body_util::{BodyExt, Full};
 
@@ -319,7 +325,10 @@ mod tests {
             ErrorClassification::RetriableError { status_code, .. } => {
                 assert_eq!(status_code, 400);
             }
-            other => panic!("Expected RetriableError for unconfigured 4xx, got {:?}", other),
+            other => panic!(
+                "Expected RetriableError for unconfigured 4xx, got {:?}",
+                other
+            ),
         }
     }
 
@@ -333,7 +342,10 @@ mod tests {
             ErrorClassification::RetriableError { status_code, .. } => {
                 assert_eq!(status_code, 502);
             }
-            other => panic!("Expected RetriableError for unconfigured 5xx, got {:?}", other),
+            other => panic!(
+                "Expected RetriableError for unconfigured 5xx, got {:?}",
+                other
+            ),
         }
     }
 
@@ -377,7 +389,8 @@ mod tests {
         let result = detector.classify(Ok(resp), &policy, 0, 0);
         match result {
             ErrorClassification::RetriableError {
-                retry_after_seconds, ..
+                retry_after_seconds,
+                ..
             } => {
                 assert_eq!(retry_after_seconds, Some(120));
             }
@@ -393,7 +406,8 @@ mod tests {
         let result = detector.classify(Ok(resp), &policy, 0, 0);
         match result {
             ErrorClassification::RetriableError {
-                retry_after_seconds, ..
+                retry_after_seconds,
+                ..
             } => {
                 assert_eq!(retry_after_seconds, None);
             }
@@ -643,7 +657,10 @@ mod tests {
         let result = detector.classify(Ok(resp), &policy, 6000, 7000);
         assert!(matches!(
             result,
-            ErrorClassification::RetriableError { status_code: 429, .. }
+            ErrorClassification::RetriableError {
+                status_code: 429,
+                ..
+            }
         ));
     }
 
@@ -713,7 +730,6 @@ mod tests {
         }
     }
 
-
     // ── Property-based tests ───────────────────────────────────────────
 
     use proptest::prelude::*;
@@ -753,8 +769,8 @@ mod tests {
             1u32..=10u32,
             proptest::collection::vec(arb_status_code_config(), 0..=3),
         )
-            .prop_map(|(default_strategy, default_max_attempts, on_status_codes)| {
-                RetryPolicy {
+            .prop_map(
+                |(default_strategy, default_max_attempts, on_status_codes)| RetryPolicy {
                     fallback_models: vec![],
                     default_strategy,
                     default_max_attempts,
@@ -764,8 +780,8 @@ mod tests {
                     backoff: None,
                     retry_after_handling: None,
                     max_retry_duration_ms: None,
-                }
-            })
+                },
+            )
     }
 
     // Feature: retry-on-ratelimit, Property 5: Error Classification Correctness
@@ -926,5 +942,4 @@ mod tests {
             }
         }
     }
-
 }

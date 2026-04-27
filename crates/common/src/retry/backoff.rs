@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use rand::Rng;
 
-use crate::configuration::{BackoffApplyTo, BackoffConfig, RetryStrategy, extract_provider};
+use crate::configuration::{extract_provider, BackoffApplyTo, BackoffConfig, RetryStrategy};
 
 /// Calculator for exponential backoff delays with jitter and scope filtering.
 pub struct BackoffCalculator;
@@ -24,7 +24,12 @@ impl BackoffCalculator {
     ) -> Duration {
         let backoff_delay = match backoff_config {
             Some(config) => {
-                if !Self::scope_matches(config.apply_to, current_strategy, current_provider, previous_provider) {
+                if !Self::scope_matches(
+                    config.apply_to,
+                    current_strategy,
+                    current_provider,
+                    previous_provider,
+                ) {
                     Duration::ZERO
                 } else {
                     Self::compute_backoff(attempt_number, config)
@@ -84,21 +89,45 @@ mod tests {
     use crate::configuration::{BackoffApplyTo, BackoffConfig, RetryStrategy};
     use proptest::prelude::*;
 
-    fn make_config(apply_to: BackoffApplyTo, base_ms: u64, max_ms: u64, jitter: bool) -> BackoffConfig {
-        BackoffConfig { apply_to, base_ms, max_ms, jitter }
+    fn make_config(
+        apply_to: BackoffApplyTo,
+        base_ms: u64,
+        max_ms: u64,
+        jitter: bool,
+    ) -> BackoffConfig {
+        BackoffConfig {
+            apply_to,
+            base_ms,
+            max_ms,
+            jitter,
+        }
     }
 
     #[test]
     fn no_backoff_config_returns_zero() {
         let calc = BackoffCalculator;
-        let d = calc.calculate_delay(0, None, None, RetryStrategy::SameModel, "openai/gpt-4o", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            None,
+            None,
+            RetryStrategy::SameModel,
+            "openai/gpt-4o",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::ZERO);
     }
 
     #[test]
     fn no_backoff_config_with_retry_after() {
         let calc = BackoffCalculator;
-        let d = calc.calculate_delay(0, None, Some(5), RetryStrategy::SameModel, "openai/gpt-4o", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            None,
+            Some(5),
+            RetryStrategy::SameModel,
+            "openai/gpt-4o",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_secs(5));
     }
 
@@ -108,13 +137,25 @@ mod tests {
         let config = make_config(BackoffApplyTo::Global, 100, 5000, false);
 
         // attempt 0: min(100 * 2^0, 5000) = 100
-        assert_eq!(calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameModel, "a", "a"), Duration::from_millis(100));
+        assert_eq!(
+            calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameModel, "a", "a"),
+            Duration::from_millis(100)
+        );
         // attempt 1: min(100 * 2^1, 5000) = 200
-        assert_eq!(calc.calculate_delay(1, Some(&config), None, RetryStrategy::SameModel, "a", "a"), Duration::from_millis(200));
+        assert_eq!(
+            calc.calculate_delay(1, Some(&config), None, RetryStrategy::SameModel, "a", "a"),
+            Duration::from_millis(200)
+        );
         // attempt 2: min(100 * 2^2, 5000) = 400
-        assert_eq!(calc.calculate_delay(2, Some(&config), None, RetryStrategy::SameModel, "a", "a"), Duration::from_millis(400));
+        assert_eq!(
+            calc.calculate_delay(2, Some(&config), None, RetryStrategy::SameModel, "a", "a"),
+            Duration::from_millis(400)
+        );
         // attempt 6: min(100 * 64, 5000) = 5000 (capped)
-        assert_eq!(calc.calculate_delay(6, Some(&config), None, RetryStrategy::SameModel, "a", "a"), Duration::from_millis(5000));
+        assert_eq!(
+            calc.calculate_delay(6, Some(&config), None, RetryStrategy::SameModel, "a", "a"),
+            Duration::from_millis(5000)
+        );
     }
 
     #[test]
@@ -124,11 +165,28 @@ mod tests {
 
         for attempt in 0..5 {
             for _ in 0..20 {
-                let d = calc.calculate_delay(attempt, Some(&config), None, RetryStrategy::SameModel, "a", "a");
+                let d = calc.calculate_delay(
+                    attempt,
+                    Some(&config),
+                    None,
+                    RetryStrategy::SameModel,
+                    "a",
+                    "a",
+                );
                 let base = (1000u64.saturating_mul(1u64 << attempt)).min(50000);
                 // jitter: delay * (0.5 + random(0, 0.5)) => [0.5*base, 1.0*base]
-                assert!(d.as_millis() >= (base as f64 * 0.5) as u128, "delay {} too low for base {}", d.as_millis(), base);
-                assert!(d.as_millis() <= base as u128, "delay {} too high for base {}", d.as_millis(), base);
+                assert!(
+                    d.as_millis() >= (base as f64 * 0.5) as u128,
+                    "delay {} too low for base {}",
+                    d.as_millis(),
+                    base
+                );
+                assert!(
+                    d.as_millis() <= base as u128,
+                    "delay {} too high for base {}",
+                    d.as_millis(),
+                    base
+                );
             }
         }
     }
@@ -139,15 +197,36 @@ mod tests {
         let config = make_config(BackoffApplyTo::SameModel, 100, 5000, false);
 
         // Same model -> backoff applies
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameModel, "openai/gpt-4o", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::SameModel,
+            "openai/gpt-4o",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_millis(100));
 
         // Different model, same provider -> no backoff
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameProvider, "openai/gpt-4o-mini", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::SameProvider,
+            "openai/gpt-4o-mini",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::ZERO);
 
         // Different provider -> no backoff
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::DifferentProvider, "anthropic/claude", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::DifferentProvider,
+            "anthropic/claude",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::ZERO);
     }
 
@@ -157,15 +236,36 @@ mod tests {
         let config = make_config(BackoffApplyTo::SameProvider, 100, 5000, false);
 
         // Same provider -> backoff applies
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameProvider, "openai/gpt-4o-mini", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::SameProvider,
+            "openai/gpt-4o-mini",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_millis(100));
 
         // Same model (same provider) -> backoff applies
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::SameModel, "openai/gpt-4o", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::SameModel,
+            "openai/gpt-4o",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_millis(100));
 
         // Different provider -> no backoff
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::DifferentProvider, "anthropic/claude", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::DifferentProvider,
+            "anthropic/claude",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::ZERO);
     }
 
@@ -174,7 +274,14 @@ mod tests {
         let calc = BackoffCalculator;
         let config = make_config(BackoffApplyTo::Global, 100, 5000, false);
 
-        let d = calc.calculate_delay(0, Some(&config), None, RetryStrategy::DifferentProvider, "anthropic/claude", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            None,
+            RetryStrategy::DifferentProvider,
+            "anthropic/claude",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_millis(100));
     }
 
@@ -184,7 +291,14 @@ mod tests {
         let config = make_config(BackoffApplyTo::Global, 100, 5000, false);
 
         // retry_after = 10s >> backoff attempt 0 = 100ms
-        let d = calc.calculate_delay(0, Some(&config), Some(10), RetryStrategy::SameModel, "a", "a");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            Some(10),
+            RetryStrategy::SameModel,
+            "a",
+            "a",
+        );
         assert_eq!(d, Duration::from_secs(10));
     }
 
@@ -195,7 +309,14 @@ mod tests {
         let config = make_config(BackoffApplyTo::Global, 10000, 50000, false);
 
         // retry_after = 5s < backoff = 10s
-        let d = calc.calculate_delay(0, Some(&config), Some(5), RetryStrategy::SameModel, "a", "a");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            Some(5),
+            RetryStrategy::SameModel,
+            "a",
+            "a",
+        );
         assert_eq!(d, Duration::from_millis(10000));
     }
 
@@ -205,7 +326,14 @@ mod tests {
         let config = make_config(BackoffApplyTo::SameModel, 100, 5000, false);
 
         // Scope doesn't match (different providers) but retry_after is set
-        let d = calc.calculate_delay(0, Some(&config), Some(3), RetryStrategy::DifferentProvider, "anthropic/claude", "openai/gpt-4o");
+        let d = calc.calculate_delay(
+            0,
+            Some(&config),
+            Some(3),
+            RetryStrategy::DifferentProvider,
+            "anthropic/claude",
+            "openai/gpt-4o",
+        );
         assert_eq!(d, Duration::from_secs(3));
     }
 

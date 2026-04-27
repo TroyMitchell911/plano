@@ -66,10 +66,7 @@ impl LatencyBlockStateManager {
             drop(entry);
             self.global_state.remove(identifier);
             info!("Latency_Block_State expired: identifier={}", identifier);
-            info!(
-                "metric.latency_block_expired: model={}",
-                identifier
-            );
+            info!("metric.latency_block_expired: model={}", identifier);
         }
         false
     }
@@ -88,10 +85,7 @@ impl LatencyBlockStateManager {
             drop(entry);
             self.global_state.remove(identifier);
             info!("Latency_Block_State expired: identifier={}", identifier);
-            info!(
-                "metric.latency_block_expired: model={}",
-                identifier
-            );
+            info!("metric.latency_block_expired: model={}", identifier);
         }
         None
     }
@@ -379,4 +373,3 @@ mod tests {
         }
     }
 }
-

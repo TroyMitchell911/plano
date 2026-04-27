@@ -1,7 +1,7 @@
+use bytes::Bytes;
+use http_body_util::Full;
 use hyper::header::HeaderValue;
 use hyper::Response;
-use http_body_util::Full;
-use bytes::Bytes;
 use serde_json::json;
 
 use super::{AttemptErrorType, RetryExhaustedError};
@@ -39,7 +39,10 @@ pub fn build_error_response(
                     measured_ms,
                     threshold_ms,
                 } => {
-                    format!("high_latency_{}ms_threshold_{}ms", measured_ms, threshold_ms)
+                    format!(
+                        "high_latency_{}ms_threshold_{}ms",
+                        measured_ms, threshold_ms
+                    )
                 }
             };
             json!({
@@ -56,10 +59,7 @@ pub fn build_error_response(
     error_obj.insert("message".to_string(), json!(message));
     error_obj.insert("type".to_string(), json!("retry_exhausted"));
     error_obj.insert("attempts".to_string(), json!(attempts_json));
-    error_obj.insert(
-        "total_attempts".to_string(),
-        json!(error.attempts.len()),
-    );
+    error_obj.insert("total_attempts".to_string(), json!(error.attempts.len()));
 
     if let Some(max_ra) = error.max_retry_after_seconds {
         error_obj.insert(
@@ -172,11 +172,19 @@ mod tests {
         let resp = build_error_response(&error, "req-123");
         assert_eq!(resp.status().as_u16(), 503); // most recent error
         assert_eq!(
-            resp.headers().get("x-request-id").unwrap().to_str().unwrap(),
+            resp.headers()
+                .get("x-request-id")
+                .unwrap()
+                .to_str()
+                .unwrap(),
             "req-123"
         );
         assert_eq!(
-            resp.headers().get("content-type").unwrap().to_str().unwrap(),
+            resp.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap(),
             "application/json"
         );
 
@@ -217,10 +225,7 @@ mod tests {
         let json = response_json(resp).await;
         let err = &json["error"];
         assert_eq!(err["attempts"][0]["error_type"], "timeout_30000ms");
-        assert!(err["message"]
-            .as_str()
-            .unwrap()
-            .contains("timed out"));
+        assert!(err["message"].as_str().unwrap().contains("timed out"));
     }
 
     #[tokio::test]
@@ -248,10 +253,7 @@ mod tests {
             err["attempts"][0]["error_type"],
             "high_latency_8000ms_threshold_5000ms"
         );
-        assert!(err["message"]
-            .as_str()
-            .unwrap()
-            .contains("high latency"));
+        assert!(err["message"].as_str().unwrap().contains("high latency"));
     }
 
     #[tokio::test]
@@ -306,10 +308,7 @@ mod tests {
         let json = response_json(resp).await;
         let err = &json["error"];
         assert_eq!(err["retry_budget_exhausted"], true);
-        assert!(err["message"]
-            .as_str()
-            .unwrap()
-            .contains("budget exceeded"));
+        assert!(err["message"].as_str().unwrap().contains("budget exceeded"));
     }
 
     #[tokio::test]
@@ -400,7 +399,10 @@ mod tests {
         let attempts = err["attempts"].as_array().unwrap();
         assert_eq!(attempts[0]["error_type"], "http_429");
         assert_eq!(attempts[1]["error_type"], "timeout_5000ms");
-        assert_eq!(attempts[2]["error_type"], "high_latency_10000ms_threshold_3000ms");
+        assert_eq!(
+            attempts[2]["error_type"],
+            "high_latency_10000ms_threshold_3000ms"
+        );
     }
 
     // ── Proptest strategies ────────────────────────────────────────────────
@@ -408,15 +410,18 @@ mod tests {
     /// Generate an arbitrary AttemptErrorType.
     fn arb_attempt_error_type() -> impl Strategy<Value = AttemptErrorType> {
         prop_oneof![
-            (100u16..=599u16, proptest::collection::vec(any::<u8>(), 0..32))
+            (
+                100u16..=599u16,
+                proptest::collection::vec(any::<u8>(), 0..32)
+            )
                 .prop_map(|(status_code, body)| AttemptErrorType::HttpError { status_code, body }),
-            (1u64..=120_000u64)
-                .prop_map(|duration_ms| AttemptErrorType::Timeout { duration_ms }),
-            (1u64..=120_000u64, 1u64..=120_000u64)
-                .prop_map(|(measured_ms, threshold_ms)| AttemptErrorType::HighLatency {
+            (1u64..=120_000u64).prop_map(|duration_ms| AttemptErrorType::Timeout { duration_ms }),
+            (1u64..=120_000u64, 1u64..=120_000u64).prop_map(|(measured_ms, threshold_ms)| {
+                AttemptErrorType::HighLatency {
                     measured_ms,
                     threshold_ms,
-                }),
+                }
+            }),
         ]
     }
 
@@ -448,7 +453,12 @@ mod tests {
             any::<bool>(),
         )
             .prop_map(
-                |(attempts, max_retry_after_seconds, shortest_remaining_block_seconds, retry_budget_exhausted)| {
+                |(
+                    attempts,
+                    max_retry_after_seconds,
+                    shortest_remaining_block_seconds,
+                    retry_budget_exhausted,
+                )| {
                     RetryExhaustedError {
                         attempts,
                         max_retry_after_seconds,

@@ -227,5 +227,4 @@ mod tests {
                 "id_b: events={}, min_triggers={}", events_b, min_triggers);
         }
     }
-
 } // mod tests

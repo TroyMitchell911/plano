@@ -17,16 +17,11 @@ impl ConfigValidator {
         let mut errors = Vec::new();
         let mut warnings = Vec::new();
 
-        let all_models: HashSet<String> = providers
-            .iter()
-            .filter_map(|p| p.model.clone())
-            .collect();
+        let all_models: HashSet<String> =
+            providers.iter().filter_map(|p| p.model.clone()).collect();
 
         for provider in providers {
-            let model_id = provider
-                .model
-                .as_deref()
-                .unwrap_or(&provider.name);
+            let model_id = provider.model.as_deref().unwrap_or(&provider.name);
 
             let policy = match &provider.retry_policy {
                 Some(p) => p,
@@ -67,15 +62,19 @@ impl ConfigValidator {
                                             parts[1].trim().parse::<u16>(),
                                         ) {
                                             if start > end {
-                                                errors.push(ValidationError::StatusCodeRangeInverted {
-                                                    model: model_id.to_string(),
-                                                    range: range_str.clone(),
-                                                });
+                                                errors.push(
+                                                    ValidationError::StatusCodeRangeInverted {
+                                                        model: model_id.to_string(),
+                                                        range: range_str.clone(),
+                                                    },
+                                                );
                                             } else {
-                                                errors.push(ValidationError::StatusCodeRangeInvalid {
-                                                    model: model_id.to_string(),
-                                                    range: range_str.clone(),
-                                                });
+                                                errors.push(
+                                                    ValidationError::StatusCodeRangeInvalid {
+                                                        model: model_id.to_string(),
+                                                        range: range_str.clone(),
+                                                    },
+                                                );
                                             }
                                         } else {
                                             errors.push(ValidationError::StatusCodeRangeInvalid {
@@ -161,8 +160,7 @@ impl ConfigValidator {
                     RetryStrategy::SameProvider | RetryStrategy::DifferentProvider => {
                         warnings.push(ValidationWarning::SingleProviderWithFailover {
                             model: model_id.to_string(),
-                            strategy: format!("{:?}", policy.default_strategy)
-                                .to_ascii_lowercase(),
+                            strategy: format!("{:?}", policy.default_strategy).to_ascii_lowercase(),
                         });
                     }
                     _ => {}
@@ -292,9 +290,7 @@ impl ConfigValidator {
     }
 
     /// Parse and expand status code entries (integers + range strings).
-    pub fn expand_status_codes(
-        codes: &[StatusCodeEntry],
-    ) -> Result<Vec<u16>, ValidationError> {
+    pub fn expand_status_codes(codes: &[StatusCodeEntry]) -> Result<Vec<u16>, ValidationError> {
         let mut result = Vec::new();
         for entry in codes {
             match entry.expand() {
@@ -315,9 +311,8 @@ impl ConfigValidator {
 mod tests {
     use super::*;
     use crate::configuration::{
-        ApplyTo, BackoffConfig, BackoffApplyTo, BlockScope, HighLatencyConfig,
-        LatencyMeasure, RetryAfterHandlingConfig,
-        RetryPolicy, RetryStrategy, StatusCodeConfig, StatusCodeEntry,
+        ApplyTo, BackoffApplyTo, BackoffConfig, BlockScope, HighLatencyConfig, LatencyMeasure,
+        RetryAfterHandlingConfig, RetryPolicy, RetryStrategy, StatusCodeConfig, StatusCodeEntry,
         TimeoutRetryConfig,
     };
     use proptest::prelude::*;
@@ -377,7 +372,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_err());
         let errs = result.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::StatusCodeOutOfRange { code: 600, .. })));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, ValidationError::StatusCodeOutOfRange { code: 600, .. })));
     }
 
     #[test]
@@ -395,7 +392,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_err());
         let errs = result.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::StatusCodeRangeInverted { .. })));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, ValidationError::StatusCodeRangeInverted { .. })));
     }
 
     #[test]
@@ -414,7 +413,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_err());
         let errs = result.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::MaxMsNotGreaterThanBaseMs { .. })));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, ValidationError::MaxMsNotGreaterThanBaseMs { .. })));
     }
 
     #[test]
@@ -457,7 +458,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(warnings.iter().any(|w| matches!(w, ValidationWarning::SingleProviderWithFailover { .. })));
+        assert!(warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::SingleProviderWithFailover { .. })));
     }
 
     #[test]
@@ -482,7 +485,10 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(warnings.iter().any(|w| matches!(w, ValidationWarning::OverlappingStatusCodes { code: 429, .. })));
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            ValidationWarning::OverlappingStatusCodes { code: 429, .. }
+        )));
     }
 
     #[test]
@@ -502,7 +508,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(warnings.iter().any(|w| matches!(w, ValidationWarning::BackoffApplyToMismatch { .. })));
+        assert!(warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::BackoffApplyToMismatch { .. })));
     }
 
     #[test]
@@ -544,13 +552,14 @@ mod tests {
     fn test_valid_policy_with_backoff_and_status_codes() {
         let mut policy = basic_policy();
         policy.default_strategy = RetryStrategy::SameModel;
-        policy.on_status_codes = vec![
-            StatusCodeConfig {
-                codes: vec![StatusCodeEntry::Single(429), StatusCodeEntry::Range("502-504".to_string())],
-                strategy: RetryStrategy::SameModel,
-                max_attempts: 3,
-            },
-        ];
+        policy.on_status_codes = vec![StatusCodeConfig {
+            codes: vec![
+                StatusCodeEntry::Single(429),
+                StatusCodeEntry::Range("502-504".to_string()),
+            ],
+            strategy: RetryStrategy::SameModel,
+            max_attempts: 3,
+        }];
         policy.backoff = Some(BackoffConfig {
             apply_to: BackoffApplyTo::SameModel,
             base_ms: 100,
@@ -704,10 +713,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(warnings.iter().any(|w| matches!(
-            w,
-            ValidationWarning::ProviderScopeWithSameModel { .. }
-        )));
+        assert!(warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::ProviderScopeWithSameModel { .. })));
     }
 
     #[test]
@@ -726,10 +734,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(!warnings.iter().any(|w| matches!(
-            w,
-            ValidationWarning::ProviderScopeWithSameModel { .. }
-        )));
+        assert!(!warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::ProviderScopeWithSameModel { .. })));
     }
 
     // ── P2 Validation Tests ───────────────────────────────────────────────
@@ -834,10 +841,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_err());
         let errs = result.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(
-            e,
-            ValidationError::LatencyMissingTriggerWindow { .. }
-        )));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, ValidationError::LatencyMissingTriggerWindow { .. })));
     }
 
     #[test]
@@ -868,10 +874,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_err());
         let errs = result.unwrap_err();
-        assert!(errs.iter().any(|e| matches!(
-            e,
-            ValidationError::NonPositiveTriggerWindow { .. }
-        )));
+        assert!(errs
+            .iter()
+            .any(|e| matches!(e, ValidationError::NonPositiveTriggerWindow { .. })));
     }
 
     #[test]
@@ -888,10 +893,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(warnings.iter().any(|w| matches!(
-            w,
-            ValidationWarning::LatencyScopeStrategyMismatch { .. }
-        )));
+        assert!(warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::LatencyScopeStrategyMismatch { .. })));
     }
 
     #[test]
@@ -908,10 +912,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(!warnings.iter().any(|w| matches!(
-            w,
-            ValidationWarning::LatencyScopeStrategyMismatch { .. }
-        )));
+        assert!(!warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::LatencyScopeStrategyMismatch { .. })));
     }
 
     #[test]
@@ -929,7 +932,10 @@ mod tests {
         let warnings = result.unwrap();
         assert!(warnings.iter().any(|w| matches!(
             w,
-            ValidationWarning::AggressiveLatencyThreshold { threshold_ms: 500, .. }
+            ValidationWarning::AggressiveLatencyThreshold {
+                threshold_ms: 500,
+                ..
+            }
         )));
     }
 
@@ -946,10 +952,9 @@ mod tests {
         let result = ConfigValidator::validate_retry_policies(&providers);
         assert!(result.is_ok());
         let warnings = result.unwrap();
-        assert!(!warnings.iter().any(|w| matches!(
-            w,
-            ValidationWarning::AggressiveLatencyThreshold { .. }
-        )));
+        assert!(!warnings
+            .iter()
+            .any(|w| matches!(w, ValidationWarning::AggressiveLatencyThreshold { .. })));
     }
 
     #[test]
@@ -985,8 +990,8 @@ mod tests {
     /// Generates a status code outside the valid 100-599 range.
     fn arb_out_of_range_code() -> impl Strategy<Value = u16> {
         prop_oneof![
-            (0u16..100u16),       // below 100
-            (600u16..=u16::MAX),  // above 599
+            (0u16..100u16),      // below 100
+            (600u16..=u16::MAX), // above 599
         ]
     }
 

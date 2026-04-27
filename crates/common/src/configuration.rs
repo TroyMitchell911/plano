@@ -525,12 +525,14 @@ impl StatusCodeEntry {
                         range_str
                     ));
                 }
-                let start: u16 = parts[0].trim().parse().map_err(|_| {
-                    format!("Invalid start in status code range: '{}'", parts[0])
-                })?;
-                let end: u16 = parts[1].trim().parse().map_err(|_| {
-                    format!("Invalid end in status code range: '{}'", parts[1])
-                })?;
+                let start: u16 = parts[0]
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Invalid start in status code range: '{}'", parts[0]))?;
+                let end: u16 = parts[1]
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Invalid end in status code range: '{}'", parts[1]))?;
                 if start > end {
                     return Err(format!(
                         "Status code range start ({}) must be <= end ({})",
@@ -882,10 +884,7 @@ mod test {
     }
 
     fn arb_apply_to() -> impl Strategy<Value = super::ApplyTo> {
-        prop_oneof![
-            Just(super::ApplyTo::Global),
-            Just(super::ApplyTo::Request),
-        ]
+        prop_oneof![Just(super::ApplyTo::Global), Just(super::ApplyTo::Request),]
     }
 
     fn arb_backoff_apply_to() -> impl Strategy<Value = super::BackoffApplyTo> {
@@ -908,7 +907,10 @@ mod test {
             (100u16..=599u16).prop_map(super::StatusCodeEntry::Single),
             (100u16..=599u16)
                 .prop_flat_map(|start| (Just(start), start..=599u16))
-                .prop_map(|(start, end)| super::StatusCodeEntry::Range(format!("{}-{}", start, end))),
+                .prop_map(|(start, end)| super::StatusCodeEntry::Range(format!(
+                    "{}-{}",
+                    start, end
+                ))),
         ]
     }
 
@@ -935,11 +937,7 @@ mod test {
     }
 
     fn arb_backoff_config() -> impl Strategy<Value = super::BackoffConfig> {
-        (
-            arb_backoff_apply_to(),
-            1u64..=1000u64,
-            prop::bool::ANY,
-        )
+        (arb_backoff_apply_to(), 1u64..=1000u64, prop::bool::ANY)
             .prop_flat_map(|(apply_to, base_ms, jitter)| {
                 let max_ms_min = base_ms + 1;
                 (
@@ -989,11 +987,7 @@ mod test {
                     scope,
                     apply_to,
                 )| {
-                    let trigger_window_seconds = if min_triggers > 1 {
-                        Some(60u64)
-                    } else {
-                        None
-                    };
+                    let trigger_window_seconds = if min_triggers > 1 { Some(60u64) } else { None };
                     super::HighLatencyConfig {
                         threshold_ms,
                         measure,
@@ -1334,46 +1328,52 @@ mod test {
         assert!(!model_ids.contains(&"plano-orchestrator".to_string()));
     }
 
-        // ── P0 Edge Case Tests: YAML Config Pattern Parsing ────────────────────
+    // ── P0 Edge Case Tests: YAML Config Pattern Parsing ────────────────────
 
-        /// Helper to parse a RetryPolicy from a YAML string.
-        fn parse_retry_policy(yaml: &str) -> super::RetryPolicy {
-            serde_yaml::from_str(yaml).expect("YAML should parse into RetryPolicy")
-        }
+    /// Helper to parse a RetryPolicy from a YAML string.
+    fn parse_retry_policy(yaml: &str) -> super::RetryPolicy {
+        serde_yaml::from_str(yaml).expect("YAML should parse into RetryPolicy")
+    }
 
-        #[test]
-        fn test_pattern1_multi_provider_failover_for_rate_limits() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern1_multi_provider_failover_for_rate_limits() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
         strategy: "different_provider"
         max_attempts: 2
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.fallback_models, vec!["anthropic/claude-3-5-sonnet"]);
-            assert_eq!(policy.on_status_codes.len(), 1);
-            assert_eq!(policy.on_status_codes[0].strategy, super::RetryStrategy::DifferentProvider);
-            assert_eq!(policy.on_status_codes[0].max_attempts, 2);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(policy.fallback_models, vec!["anthropic/claude-3-5-sonnet"]);
+        assert_eq!(policy.on_status_codes.len(), 1);
+        assert_eq!(
+            policy.on_status_codes[0].strategy,
+            super::RetryStrategy::DifferentProvider
+        );
+        assert_eq!(policy.on_status_codes[0].max_attempts, 2);
+    }
 
-        #[test]
-        fn test_pattern2_same_provider_failover_with_model_downgrade() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern2_same_provider_failover_with_model_downgrade() {
+        let yaml = r#"
     fallback_models: [openai/gpt-4o-mini, anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
         strategy: "same_provider"
         max_attempts: 2
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.fallback_models.len(), 2);
-            assert_eq!(policy.on_status_codes[0].strategy, super::RetryStrategy::SameProvider);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(policy.fallback_models.len(), 2);
+        assert_eq!(
+            policy.on_status_codes[0].strategy,
+            super::RetryStrategy::SameProvider
+        );
+    }
 
-        #[test]
-        fn test_pattern3_single_model_with_backoff_on_multiple_error_types() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern3_single_model_with_backoff_on_multiple_error_types() {
+        let yaml = r#"
     fallback_models: []
     on_status_codes:
       - codes: [429]
@@ -1386,19 +1386,19 @@ mod test {
       apply_to: "same_model"
       base_ms: 500
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert!(policy.fallback_models.is_empty());
-            assert_eq!(policy.on_status_codes.len(), 2);
-            let backoff = policy.backoff.unwrap();
-            assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
-            assert_eq!(backoff.base_ms, 500);
-            // max_ms defaults to 5000
-            assert_eq!(backoff.max_ms, 5000);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert!(policy.fallback_models.is_empty());
+        assert_eq!(policy.on_status_codes.len(), 2);
+        let backoff = policy.backoff.unwrap();
+        assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
+        assert_eq!(backoff.base_ms, 500);
+        // max_ms defaults to 5000
+        assert_eq!(backoff.max_ms, 5000);
+    }
 
-        #[test]
-        fn test_pattern4_per_status_code_strategy_customization() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern4_per_status_code_strategy_customization() {
+        let yaml = r#"
     fallback_models: [openai/gpt-4o-mini, anthropic/claude-3-5-sonnet]
     default_strategy: "different_provider"
     default_max_attempts: 2
@@ -1419,19 +1419,25 @@ mod test {
       strategy: "different_provider"
       max_attempts: 2
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.default_strategy, super::RetryStrategy::DifferentProvider);
-            assert_eq!(policy.default_max_attempts, 2);
-            assert_eq!(policy.on_status_codes.len(), 4);
-            assert_eq!(policy.on_status_codes[2].strategy, super::RetryStrategy::SameModel);
-            let timeout = policy.on_timeout.unwrap();
-            assert_eq!(timeout.strategy, super::RetryStrategy::DifferentProvider);
-            assert_eq!(timeout.max_attempts, 2);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(
+            policy.default_strategy,
+            super::RetryStrategy::DifferentProvider
+        );
+        assert_eq!(policy.default_max_attempts, 2);
+        assert_eq!(policy.on_status_codes.len(), 4);
+        assert_eq!(
+            policy.on_status_codes[2].strategy,
+            super::RetryStrategy::SameModel
+        );
+        let timeout = policy.on_timeout.unwrap();
+        assert_eq!(timeout.strategy, super::RetryStrategy::DifferentProvider);
+        assert_eq!(timeout.max_attempts, 2);
+    }
 
-        #[test]
-        fn test_pattern5_timeout_specific_configuration() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern5_timeout_specific_configuration() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     default_strategy: "different_provider"
     default_max_attempts: 2
@@ -1443,29 +1449,32 @@ mod test {
       strategy: "different_provider"
       max_attempts: 3
     "#;
-            let policy = parse_retry_policy(yaml);
-            let timeout = policy.on_timeout.unwrap();
-            assert_eq!(timeout.max_attempts, 3);
-        }
+        let policy = parse_retry_policy(yaml);
+        let timeout = policy.on_timeout.unwrap();
+        assert_eq!(timeout.max_attempts, 3);
+    }
 
-        #[test]
-        fn test_pattern6_no_retry_parses_as_empty() {
-            // Pattern 6: No retry_policy section. We test that an empty YAML
-            // object parses with all defaults.
-            let yaml = "{}";
-            let policy = parse_retry_policy(yaml);
-            assert!(policy.fallback_models.is_empty());
-            assert_eq!(policy.default_strategy, super::RetryStrategy::DifferentProvider);
-            assert_eq!(policy.default_max_attempts, 2);
-            assert!(policy.on_status_codes.is_empty());
-            assert!(policy.on_timeout.is_none());
-            assert!(policy.backoff.is_none());
-            assert!(policy.max_retry_duration_ms.is_none());
-        }
+    #[test]
+    fn test_pattern6_no_retry_parses_as_empty() {
+        // Pattern 6: No retry_policy section. We test that an empty YAML
+        // object parses with all defaults.
+        let yaml = "{}";
+        let policy = parse_retry_policy(yaml);
+        assert!(policy.fallback_models.is_empty());
+        assert_eq!(
+            policy.default_strategy,
+            super::RetryStrategy::DifferentProvider
+        );
+        assert_eq!(policy.default_max_attempts, 2);
+        assert!(policy.on_status_codes.is_empty());
+        assert!(policy.on_timeout.is_none());
+        assert!(policy.backoff.is_none());
+        assert!(policy.max_retry_duration_ms.is_none());
+    }
 
-        #[test]
-        fn test_pattern7_backoff_only_for_same_model() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern7_backoff_only_for_same_model() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1477,15 +1486,15 @@ mod test {
       max_ms: 5000
       jitter: true
     "#;
-            let policy = parse_retry_policy(yaml);
-            let backoff = policy.backoff.unwrap();
-            assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
-            assert!(backoff.jitter);
-        }
+        let policy = parse_retry_policy(yaml);
+        let backoff = policy.backoff.unwrap();
+        assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
+        assert!(backoff.jitter);
+    }
 
-        #[test]
-        fn test_pattern8_backoff_for_same_provider() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern8_backoff_for_same_provider() {
+        let yaml = r#"
     fallback_models: [openai/gpt-4o-mini, anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1497,16 +1506,16 @@ mod test {
       max_ms: 10000
       jitter: true
     "#;
-            let policy = parse_retry_policy(yaml);
-            let backoff = policy.backoff.unwrap();
-            assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameProvider);
-            assert_eq!(backoff.base_ms, 200);
-            assert_eq!(backoff.max_ms, 10000);
-        }
+        let policy = parse_retry_policy(yaml);
+        let backoff = policy.backoff.unwrap();
+        assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameProvider);
+        assert_eq!(backoff.base_ms, 200);
+        assert_eq!(backoff.max_ms, 10000);
+    }
 
-        #[test]
-        fn test_pattern9_global_backoff() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern9_global_backoff() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1518,16 +1527,16 @@ mod test {
       max_ms: 2000
       jitter: true
     "#;
-            let policy = parse_retry_policy(yaml);
-            let backoff = policy.backoff.unwrap();
-            assert_eq!(backoff.apply_to, super::BackoffApplyTo::Global);
-            assert_eq!(backoff.base_ms, 50);
-            assert_eq!(backoff.max_ms, 2000);
-        }
+        let policy = parse_retry_policy(yaml);
+        let backoff = policy.backoff.unwrap();
+        assert_eq!(backoff.apply_to, super::BackoffApplyTo::Global);
+        assert_eq!(backoff.base_ms, 50);
+        assert_eq!(backoff.max_ms, 2000);
+    }
 
-        #[test]
-        fn test_pattern10_deterministic_backoff_without_jitter() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern10_deterministic_backoff_without_jitter() {
+        let yaml = r#"
     fallback_models: []
     on_status_codes:
       - codes: [429]
@@ -1539,29 +1548,29 @@ mod test {
       max_ms: 30000
       jitter: false
     "#;
-            let policy = parse_retry_policy(yaml);
-            let backoff = policy.backoff.unwrap();
-            assert!(!backoff.jitter);
-            assert_eq!(backoff.base_ms, 1000);
-            assert_eq!(backoff.max_ms, 30000);
-        }
+        let policy = parse_retry_policy(yaml);
+        let backoff = policy.backoff.unwrap();
+        assert!(!backoff.jitter);
+        assert_eq!(backoff.base_ms, 1000);
+        assert_eq!(backoff.max_ms, 30000);
+    }
 
-        #[test]
-        fn test_pattern11_no_backoff_fast_failover() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern11_no_backoff_fast_failover() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
         strategy: "different_provider"
         max_attempts: 2
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert!(policy.backoff.is_none());
-        }
+        let policy = parse_retry_policy(yaml);
+        assert!(policy.backoff.is_none());
+    }
 
-        #[test]
-        fn test_pattern17_mixed_integer_and_range_codes() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern17_mixed_integer_and_range_codes() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     default_strategy: "different_provider"
     default_max_attempts: 2
@@ -1573,34 +1582,38 @@ mod test {
         strategy: "different_provider"
         max_attempts: 3
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.on_status_codes.len(), 2);
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(policy.on_status_codes.len(), 2);
 
-            // Verify first entry: 429 + range 430-450 + 526
-            let first = &policy.on_status_codes[0];
-            assert_eq!(first.codes.len(), 3);
-            let expanded: Vec<u16> = first.codes.iter()
-                .flat_map(|c| c.expand().unwrap())
-                .collect();
-            // 429 + (430..=450 = 21 codes) + 526 = 23 codes
-            assert_eq!(expanded.len(), 23);
-            assert!(expanded.contains(&429));
-            assert!(expanded.contains(&430));
-            assert!(expanded.contains(&450));
-            assert!(expanded.contains(&526));
-            assert!(!expanded.contains(&451));
+        // Verify first entry: 429 + range 430-450 + 526
+        let first = &policy.on_status_codes[0];
+        assert_eq!(first.codes.len(), 3);
+        let expanded: Vec<u16> = first
+            .codes
+            .iter()
+            .flat_map(|c| c.expand().unwrap())
+            .collect();
+        // 429 + (430..=450 = 21 codes) + 526 = 23 codes
+        assert_eq!(expanded.len(), 23);
+        assert!(expanded.contains(&429));
+        assert!(expanded.contains(&430));
+        assert!(expanded.contains(&450));
+        assert!(expanded.contains(&526));
+        assert!(!expanded.contains(&451));
 
-            // Verify second entry: range 502-504
-            let second = &policy.on_status_codes[1];
-            let expanded2: Vec<u16> = second.codes.iter()
-                .flat_map(|c| c.expand().unwrap())
-                .collect();
-            assert_eq!(expanded2, vec![502, 503, 504]);
-        }
+        // Verify second entry: range 502-504
+        let second = &policy.on_status_codes[1];
+        let expanded2: Vec<u16> = second
+            .codes
+            .iter()
+            .flat_map(|c| c.expand().unwrap())
+            .collect();
+        assert_eq!(expanded2, vec![502, 503, 504]);
+    }
 
-        #[test]
-        fn test_pattern12_model_level_retry_after_blocking() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern12_model_level_retry_after_blocking() {
+        let yaml = r#"
     fallback_models: [openai/gpt-4o-mini, anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1613,19 +1626,19 @@ mod test {
       scope: "model"
       apply_to: "global"
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.fallback_models.len(), 2);
-            assert_eq!(policy.on_status_codes.len(), 2);
-            let rah = policy.retry_after_handling.unwrap();
-            assert_eq!(rah.scope, super::BlockScope::Model);
-            assert_eq!(rah.apply_to, super::ApplyTo::Global);
-            // max_retry_after_seconds defaults to 300
-            assert_eq!(rah.max_retry_after_seconds, 300);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(policy.fallback_models.len(), 2);
+        assert_eq!(policy.on_status_codes.len(), 2);
+        let rah = policy.retry_after_handling.unwrap();
+        assert_eq!(rah.scope, super::BlockScope::Model);
+        assert_eq!(rah.apply_to, super::ApplyTo::Global);
+        // max_retry_after_seconds defaults to 300
+        assert_eq!(rah.max_retry_after_seconds, 300);
+    }
 
-        #[test]
-        fn test_pattern13_provider_level_retry_after_blocking() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern13_provider_level_retry_after_blocking() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1641,17 +1654,17 @@ mod test {
       scope: "provider"
       apply_to: "global"
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.on_status_codes.len(), 3);
-            let rah = policy.retry_after_handling.unwrap();
-            assert_eq!(rah.scope, super::BlockScope::Provider);
-            assert_eq!(rah.apply_to, super::ApplyTo::Global);
-            assert_eq!(rah.max_retry_after_seconds, 300);
-        }
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(policy.on_status_codes.len(), 3);
+        let rah = policy.retry_after_handling.unwrap();
+        assert_eq!(rah.scope, super::BlockScope::Provider);
+        assert_eq!(rah.apply_to, super::ApplyTo::Global);
+        assert_eq!(rah.max_retry_after_seconds, 300);
+    }
 
-        #[test]
-        fn test_pattern14_request_level_retry_after() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern14_request_level_retry_after() {
+        let yaml = r#"
     fallback_models: [anthropic/claude-3-5-sonnet]
     on_status_codes:
       - codes: [429]
@@ -1664,16 +1677,16 @@ mod test {
       scope: "model"
       apply_to: "request"
     "#;
-            let policy = parse_retry_policy(yaml);
-            let rah = policy.retry_after_handling.unwrap();
-            assert_eq!(rah.scope, super::BlockScope::Model);
-            assert_eq!(rah.apply_to, super::ApplyTo::Request);
-            assert_eq!(rah.max_retry_after_seconds, 300);
-        }
+        let policy = parse_retry_policy(yaml);
+        let rah = policy.retry_after_handling.unwrap();
+        assert_eq!(rah.scope, super::BlockScope::Model);
+        assert_eq!(rah.apply_to, super::ApplyTo::Request);
+        assert_eq!(rah.max_retry_after_seconds, 300);
+    }
 
-        #[test]
-        fn test_pattern15_no_custom_retry_after_config_defaults_plus_backoff() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern15_no_custom_retry_after_config_defaults_plus_backoff() {
+        let yaml = r#"
     fallback_models: []
     on_status_codes:
       - codes: [429]
@@ -1688,25 +1701,25 @@ mod test {
       max_ms: 30000
       jitter: true
     "#;
-            let policy = parse_retry_policy(yaml);
-            // No retry_after_handling section → None
-            assert!(policy.retry_after_handling.is_none());
-            // But effective config should return defaults
-            let effective = policy.effective_retry_after_config();
-            assert_eq!(effective.scope, super::BlockScope::Model);
-            assert_eq!(effective.apply_to, super::ApplyTo::Global);
-            assert_eq!(effective.max_retry_after_seconds, 300);
-            // Backoff is present
-            let backoff = policy.backoff.unwrap();
-            assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
-            assert_eq!(backoff.base_ms, 1000);
-            assert_eq!(backoff.max_ms, 30000);
-            assert!(backoff.jitter);
-        }
+        let policy = parse_retry_policy(yaml);
+        // No retry_after_handling section → None
+        assert!(policy.retry_after_handling.is_none());
+        // But effective config should return defaults
+        let effective = policy.effective_retry_after_config();
+        assert_eq!(effective.scope, super::BlockScope::Model);
+        assert_eq!(effective.apply_to, super::ApplyTo::Global);
+        assert_eq!(effective.max_retry_after_seconds, 300);
+        // Backoff is present
+        let backoff = policy.backoff.unwrap();
+        assert_eq!(backoff.apply_to, super::BackoffApplyTo::SameModel);
+        assert_eq!(backoff.base_ms, 1000);
+        assert_eq!(backoff.max_ms, 30000);
+        assert!(backoff.jitter);
+    }
 
-        #[test]
-        fn test_pattern16_fallback_models_list_for_targeted_failover() {
-            let yaml = r#"
+    #[test]
+    fn test_pattern16_fallback_models_list_for_targeted_failover() {
+        let yaml = r#"
     fallback_models: [openai/gpt-4o-mini, anthropic/claude-3-5-sonnet, anthropic/claude-3-opus]
     default_strategy: "different_provider"
     default_max_attempts: 2
@@ -1715,23 +1728,32 @@ mod test {
         strategy: "same_provider"
         max_attempts: 2
     "#;
-            let policy = parse_retry_policy(yaml);
-            assert_eq!(policy.fallback_models, vec![
+        let policy = parse_retry_policy(yaml);
+        assert_eq!(
+            policy.fallback_models,
+            vec![
                 "openai/gpt-4o-mini",
                 "anthropic/claude-3-5-sonnet",
                 "anthropic/claude-3-opus",
-            ]);
-            assert_eq!(policy.default_strategy, super::RetryStrategy::DifferentProvider);
-            assert_eq!(policy.default_max_attempts, 2);
-            assert_eq!(policy.on_status_codes.len(), 1);
-            assert_eq!(policy.on_status_codes[0].strategy, super::RetryStrategy::SameProvider);
-        }
+            ]
+        );
+        assert_eq!(
+            policy.default_strategy,
+            super::RetryStrategy::DifferentProvider
+        );
+        assert_eq!(policy.default_max_attempts, 2);
+        assert_eq!(policy.on_status_codes.len(), 1);
+        assert_eq!(
+            policy.on_status_codes[0].strategy,
+            super::RetryStrategy::SameProvider
+        );
+    }
 
-        #[test]
-        fn test_backoff_without_apply_to_fails_deserialization() {
-            // backoff.apply_to is a required field (no serde default), so YAML
-            // without it should fail to deserialize.
-            let yaml = r#"
+    #[test]
+    fn test_backoff_without_apply_to_fails_deserialization() {
+        // backoff.apply_to is a required field (no serde default), so YAML
+        // without it should fail to deserialize.
+        let yaml = r#"
     on_status_codes:
       - codes: [429]
         strategy: "same_model"
@@ -1740,8 +1762,10 @@ mod test {
       base_ms: 100
       max_ms: 5000
     "#;
-            let result: Result<super::RetryPolicy, _> = serde_yaml::from_str(yaml);
-            assert!(result.is_err(), "backoff without apply_to should fail deserialization");
-        }
-
+        let result: Result<super::RetryPolicy, _> = serde_yaml::from_str(yaml);
+        assert!(
+            result.is_err(),
+            "backoff without apply_to should fail deserialization"
+        );
+    }
 }
