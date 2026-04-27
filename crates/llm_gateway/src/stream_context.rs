@@ -1015,8 +1015,15 @@ impl HttpContext for StreamContext {
             }
         };
 
-        // Set the resolved model using the trait method
-        deserialized_client_request.set_model(resolved_model.clone());
+        // Set the resolved model using the trait method.
+        // Strip provider prefix (e.g., "custom-aws/claude-opus-4-6" -> "claude-opus-4-6")
+        // so the upstream API receives only the model name it recognizes.
+        let upstream_model = if let Some((_prefix, model_only)) = resolved_model.split_once('/') {
+            model_only.to_string()
+        } else {
+            resolved_model.clone()
+        };
+        deserialized_client_request.set_model(upstream_model.clone());
 
         // Extract user message for tracing
         self.user_message = deserialized_client_request.get_recent_user_message();
@@ -1052,15 +1059,17 @@ impl HttpContext for StreamContext {
         // Only replace the "model" field value at the byte level instead of
         // deserializing + re-serializing, which destroys key order, whitespace,
         // and unknown fields — breaking prompt cache prefix matching.
+        // Use upstream_model (prefix-stripped) so the upstream API receives
+        // only the model name it recognizes.
         let original_model = model_requested.as_str();
-        let serialized_body_bytes_upstream = if original_model != resolved_model.as_str() {
-            match replace_json_model_value(&body_bytes, original_model, &resolved_model) {
+        let serialized_body_bytes_upstream = if original_model != upstream_model.as_str() {
+            match replace_json_model_value(&body_bytes, original_model, &upstream_model) {
                 Some(patched) => {
                     debug!(
                         "request_id={}: byte-level model replacement '{}' -> '{}'",
                         self.request_identifier(),
                         original_model,
-                        resolved_model
+                        upstream_model
                     );
                     patched
                 }
@@ -1072,15 +1081,20 @@ impl HttpContext for StreamContext {
                     );
                     match self.resolved_api.as_ref() {
                         Some(upstream) => {
-                            match ProviderRequestType::try_from((deserialized_client_request, upstream)) {
+                            match ProviderRequestType::try_from((
+                                deserialized_client_request,
+                                upstream,
+                            )) {
                                 Ok(mut request) => {
-                                    request.normalize_for_upstream(self.get_provider_id(), upstream);
+                                    request
+                                        .normalize_for_upstream(self.get_provider_id(), upstream);
                                     match request.to_bytes() {
                                         Ok(bytes) => bytes,
                                         Err(e) => {
                                             self.send_server_error(
                                                 ServerError::LogicError(format!(
-                                                    "Request serialization error: {}", e
+                                                    "Request serialization error: {}",
+                                                    e
                                                 )),
                                                 Some(StatusCode::BAD_REQUEST),
                                             );
@@ -1090,7 +1104,10 @@ impl HttpContext for StreamContext {
                                 }
                                 Err(e) => {
                                     self.send_server_error(
-                                        ServerError::LogicError(format!("Provider request error: {}", e)),
+                                        ServerError::LogicError(format!(
+                                            "Provider request error: {}",
+                                            e
+                                        )),
                                         Some(StatusCode::BAD_REQUEST),
                                     );
                                     return Action::Pause;

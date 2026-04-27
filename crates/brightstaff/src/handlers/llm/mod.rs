@@ -1,6 +1,8 @@
 use bytes::Bytes;
 use common::configuration::{FilterPipeline, LlmProvider, ModelAlias};
-use common::consts::{ARCH_IS_STREAMING_HEADER, ARCH_PROVIDER_HINT_HEADER, MODEL_AFFINITY_HEADER};
+use common::consts::{
+    ARCH_IS_STREAMING_HEADER, ARCH_PROVIDER_HINT_HEADER, ARCH_ROUTING_HEADER, MODEL_AFFINITY_HEADER,
+};
 use common::llm_providers::LlmProviders;
 use common::retry::error_response::build_error_response;
 use common::retry::orchestrator::RetryOrchestrator;
@@ -952,9 +954,7 @@ async fn send_upstream_with_retry(
                     Ok((new_body, new_headers)) => (new_body, new_headers),
                     Err(e) => {
                         warn!(error = %e, "Failed to rebuild request for provider");
-                        return Err(common::retry::error_detector::TimeoutError {
-                            duration_ms: 0,
-                        });
+                        return Err(common::retry::error_detector::TimeoutError { duration_ms: 0 });
                     }
                 }
             };
@@ -967,12 +967,17 @@ async fn send_upstream_with_retry(
             // bypassing Envoy loses TLS, load-balancing, and observability.
             let upstream_url = base_url.clone();
 
-            // Set provider hint header
+            // Set provider hint header so the WASM gateway selects the
+            // correct provider (and its credentials) for this retry attempt.
+            // Do NOT set x-arch-llm-provider here — the WASM gateway sets it
+            // via add_http_request_header after provider selection.  If we set
+            // it too, Envoy sees a duplicate multi-value header that fails
+            // exact-match routing and falls through to the 400 catch-all.
+            headers.remove(header::HeaderName::from_static(ARCH_ROUTING_HEADER));
             headers.insert(
                 ARCH_PROVIDER_HINT_HEADER,
-                header::HeaderValue::from_str(target_model).unwrap_or_else(|_| {
-                    header::HeaderValue::from_static("unknown")
-                }),
+                header::HeaderValue::from_str(target_model)
+                    .unwrap_or_else(|_| header::HeaderValue::from_static("unknown")),
             );
             headers.remove(header::CONTENT_LENGTH);
 
@@ -989,6 +994,17 @@ async fn send_upstream_with_retry(
                     let status = res.status().as_u16();
                     let resp_headers = res.headers().clone();
                     let body_bytes = res.bytes().await.unwrap_or_default();
+
+                    // Debug: log upstream response for retry attempts
+                    if status >= 400 {
+                        let body_preview = String::from_utf8_lossy(&body_bytes);
+                        warn!(
+                            "Retry upstream response: status={}, model={}, body={}",
+                            status,
+                            target_model,
+                            &body_preview[..body_preview.len().min(500)]
+                        );
+                    }
 
                     let full_body = Full::new(body_bytes)
                         .map_err(|never| match never {})
@@ -1013,9 +1029,7 @@ async fn send_upstream_with_retry(
                 }
                 Err(err) => {
                     warn!(error = %err, "Upstream request failed during retry");
-                    Err(common::retry::error_detector::TimeoutError {
-                        duration_ms: 0,
-                    })
+                    Err(common::retry::error_detector::TimeoutError { duration_ms: 0 })
                 }
             }
         }
@@ -1063,8 +1077,7 @@ async fn send_upstream_with_retry(
                 .map(|collected| collected.to_bytes())
                 .unwrap_or_default();
 
-            let byte_stream =
-                futures::stream::iter(vec![Ok::<Bytes, reqwest::Error>(body_bytes)]);
+            let byte_stream = futures::stream::iter(vec![Ok::<Bytes, reqwest::Error>(body_bytes)]);
 
             let (metric_provider_raw, metric_model_raw) =
                 bs_metrics::split_provider_model(resolved_model);
@@ -1112,10 +1125,7 @@ async fn send_upstream_with_retry(
                 Box::new(base_processor)
             };
 
-            let streaming_response = if let (
-                Some(output_chain),
-                Some(filter_headers),
-            ) = (
+            let streaming_response = if let (Some(output_chain), Some(filter_headers)) = (
                 filter_pipeline.output.as_ref().filter(|c| !c.is_empty()),
                 output_filter_request_headers,
             ) {
@@ -1153,9 +1163,7 @@ async fn send_upstream_with_retry(
 
             // Convert Full<Bytes> body to BoxBody<Bytes, hyper::Error>
             let (parts, full_body) = error_resp.into_parts();
-            let boxed_body = full_body
-                .map_err(|never| match never {})
-                .boxed();
+            let boxed_body = full_body.map_err(|never| match never {}).boxed();
 
             Ok(Response::from_parts(parts, boxed_body))
         }
